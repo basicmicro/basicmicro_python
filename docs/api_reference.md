@@ -2239,8 +2239,8 @@ Sets complex signal parameters for input processing.
 - `signal_type` (int): Signal type (0-255)
 - `mode` (int): Signal mode (0-255)
 - `target` (int): Target handler (0-255)
-- `min_action` (int): Minimum action (0-65535)
-- `max_action` (int): Maximum action (0-65535)
+- `min_action` (int): Minimum action (0-4294967295)
+- `max_action` (int): Maximum action (0-4294967295)
 - `lowpass` (int): Lowpass filter (0-255)
 - `timeout` (int): Timeout in milliseconds
 - `loadhome` (int): Load home position
@@ -2363,12 +2363,13 @@ Reads a CAN packet from the buffer.
   - `length` (int): Length of the data
   - `data` (list): List of data bytes
 
-#### `CANOpenWriteLocalDict(address, wIndex, bSubindex, lValue, bSize)`
+#### `CANOpenWriteLocalDict(address, bNodeID, wIndex, bSubindex, lValue, bSize)`
 
 Writes to the local CANopen dictionary.
 
 **Parameters**:
 - `address` (int): The address of the controller (0x80-0x87)
+- `bNodeID` (int): Node to access (0 for the local dictionary)
 - `wIndex` (int): Index in the dictionary
 - `bSubindex` (int): Subindex in the dictionary
 - `lValue` (int): Value to write
@@ -2377,24 +2378,25 @@ Writes to the local CANopen dictionary.
 **Returns**:
 - `tuple`: (success, lResult)
   - `success` (bool): True if successful
-  - `lResult` (int): Result of the write operation
+  - `lResult` (int): Result of the write operation. Local dictionary: 0 is success, otherwise an SDO abort code. Remote node: 1 is success, otherwise an SDO status or abort code
 
-#### `CANOpenReadLocalDict(address, wIndex, bSubindex)`
+#### `CANOpenReadLocalDict(address, bNodeID, wIndex, bSubindex)`
 
 Reads from the local CANopen dictionary.
 
 **Parameters**:
 - `address` (int): The address of the controller (0x80-0x87)
+- `bNodeID` (int): Node to access (0 for the local dictionary)
 - `wIndex` (int): Index in the dictionary
 - `bSubindex` (int): Subindex in the dictionary
 
 **Returns**:
-- `tuple`: (success, lValue, bSize, bType, lResult)
-  - `success` (bool): True if read successful
-  - `lValue` (int): Value read
-  - `bSize` (int): Size of the value in bytes
-  - `bType` (int): Type of the value
-  - `lResult` (int): Result of the read operation
+- `tuple`: (success, lValue, bSize, data, lResult)
+  - `success` (bool): True if a valid reply was received; check `lResult` for the result of the read itself
+  - `lValue` (int): The data as an unsigned little-endian integer
+  - `bSize` (int): Size of the data in bytes (0-64, 0 when the read failed)
+  - `data` (bytes): The data bytes as sent, for strings and other non-integer entries
+  - `lResult` (int): Result of the read operation. Local dictionary: 0 is success, otherwise an SDO abort code. Remote node: 1 is success, otherwise an SDO status or abort code
 
 Example:
 ```python

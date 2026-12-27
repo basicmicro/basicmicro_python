@@ -148,18 +148,18 @@ def main():
             subindex = 0
             
             logger.info(f"Reading from CANopen dictionary - Index: 0x{index:04X}, Subindex: {subindex}")
-            result = controller.CANOpenReadLocalDict(args.address, index, subindex)
+            result = controller.CANOpenReadLocalDict(args.address, 0, index, subindex)
             
             if result[0]:
                 value = result[1]
                 size = result[2]
-                value_type = result[3]
+                data = result[3]
                 op_result = result[4]
                 
                 logger.info(f"Read successful:")
                 logger.info(f"  Value: 0x{value:08X}")
                 logger.info(f"  Size: {size}")
-                logger.info(f"  Type: {value_type}")
+                logger.info(f"  Data: {data.hex()}")
                 logger.info(f"  Result Code: 0x{op_result:08X}")
             else:
                 logger.error("Failed to read from CANopen dictionary")
@@ -174,7 +174,7 @@ def main():
                 size = 4  # 4 bytes (32-bit)
                 
                 logger.info(f"Writing to CANopen dictionary - Index: 0x{index:04X}, Subindex: {subindex}, Value: 0x{value:08X}")
-                result = controller.CANOpenWriteLocalDict(args.address, index, subindex, value, size)
+                result = controller.CANOpenWriteLocalDict(args.address, 0, index, subindex, value, size)
                 
                 if result[0]:
                     op_result = result[1]

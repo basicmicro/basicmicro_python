@@ -61,6 +61,9 @@ class Basicmicro:
     SUCCESS = 1
     FAILURE = 0
 
+    # Largest data size in a CANOpenReadLocalDict reply
+    CANOPEN_MAX_DATA = 64
+
     DEFAULT_ADDRESS = 0x80
     MIN_ADDRESS = 0x80
     MAX_ADDRESS = 0x87
@@ -3199,8 +3202,8 @@ class Basicmicro:
             signal_type: Signal type (0 to 255)
             mode: Mode (0 to 255)
             target: Target (0 to 255)
-            min_action: Minimum action (0 to 65535)
-            max_action: Maximum action (0 to 65535)
+            min_action: Minimum action (0 to 4294967295)
+            max_action: Maximum action (0 to 4294967295)
             lowpass: Lowpass filter (0 to 255)
             timeout: Timeout (0 to 4294967295)
             loadhome: Load home position (-2147483648 to 2147483647)
@@ -3222,7 +3225,7 @@ class Basicmicro:
     
         params = [
             (index, "byte"), (signal_type, "byte"), (mode, "byte"), (target, "byte"),
-            (min_action, "word"), (max_action, "word"), (lowpass, "byte"), (timeout, "long"),
+            (min_action, "long"), (max_action, "long"), (lowpass, "byte"), (timeout, "long"),
             (loadhome, "slong"), (min_val, "slong"), (max_val, "slong"), (center, "slong"),
             (deadband, "long"), (powerexp, "long"), (minout, "long"), (maxout, "long"),
             (powermin, "long"), (potentiometer, "long")
@@ -3260,8 +3263,8 @@ class Basicmicro:
                     - type: Signal type (0-255, see controller documentation)
                     - mode: Operating mode (0-255, see controller documentation)
                     - target: Target channel (0-255)
-                    - min_action: Minimum action value (0-65535)
-                    - max_action: Maximum action value (0-65535)
+                    - min_action: Minimum action value (0-4294967295)
+                    - max_action: Maximum action value (0-4294967295)
                     - lowpass: Lowpass filter value (0-255)
                     - timeout: Signal timeout in milliseconds
                     - loadhome: Home position value
@@ -3297,8 +3300,8 @@ class Basicmicro:
                     'type': self._readbyte(),
                     'mode': self._readbyte(),
                     'target': self._readbyte(),
-                    'min_action': self._readword(),
-                    'max_action': self._readword(),
+                    'min_action': self._readlong(),
+                    'max_action': self._readlong(),
                     'lowpass': self._readbyte(),
                     'timeout': self._readlong(),
                     'loadhome': self._readslong(),
@@ -3639,7 +3642,9 @@ class Basicmicro:
         Returns:
             Tuple[bool, int]: (success, lResult)
                 success: True if successful
-                lResult: Result of the write operation (0 = success, non-zero = error code)
+                lResult: Result of the write operation. Local dictionary: 0 = success,
+                    otherwise an SDO abort code. Remote node: 1 = success, otherwise
+                    an SDO status or abort code.
         """
         logger.debug(f"Writing to CANopen dictionary at address=0x{address:02x}, index=0x{wIndex:04x}, subindex=0x{bSubindex:02x}, value={lValue}, size={bSize}")
 
@@ -3648,8 +3653,8 @@ class Basicmicro:
             self._writebyte(bNodeID)
             self._writeword(wIndex)
             self._writebyte(bSubindex)
-            self._writelong(lValue)
             self._writebyte(bSize)
+            self._writelong(lValue)
         
             if self._writechecksum():
                 self.crc_clear()
@@ -3678,12 +3683,15 @@ class Basicmicro:
             bSubindex: Subindex in the dictionary (8-bit)
     
         Returns:
-            CANOpenResult: (success, lValue, bSize, bType, lResult)
-                success: True if read successful
-                lValue: Value read (32-bit)
-                bSize: Size of the value in bytes (1, 2, or 4)
-                bType: Type of the value (0 = integer, 1 = boolean, 2 = string)
-                lResult: Result of the read operation (0 = success, non-zero = error code)
+            CANOpenResult: (success, lValue, bSize, data, lResult)
+                success: True if a valid reply was received (check lResult for the
+                    result of the read itself)
+                lValue: The data as an unsigned little-endian integer
+                bSize: Size of the data in bytes (0 to 64; 0 when the read failed)
+                data: The data bytes as sent, for strings and other non-integer entries
+                lResult: Result of the read operation. Local dictionary: 0 = success,
+                    otherwise an SDO abort code. Remote node: 1 = success, otherwise
+                    an SDO status or abort code.
         """
         logger.debug(f"Reading from CANopen dictionary at address=0x{address:02x}, index=0x{wIndex:04x}, subindex=0x{bSubindex:02x}")
 
@@ -3693,35 +3701,39 @@ class Basicmicro:
             self._writeword(wIndex)
             self._writebyte(bSubindex)
         
-            lValue = self._readlong()
-            if not lValue[0]:
-                logger.debug("Failed to read lValue")
-                continue
-
-            bSize = self._readbyte()
-            if not bSize[0]:
-                logger.debug("Failed to read bSize")
-                continue
-
-            bType = self._readbyte()
-            if not bType[0]:
-                logger.debug("Failed to read bType")
-                continue
-
             lResult = self._readlong()
             if not lResult[0]:
                 logger.debug("Failed to read lResult")
                 continue
-                
+
+            bSize = self._readlong()
+            if not bSize[0]:
+                logger.debug("Failed to read bSize")
+                continue
+            if bSize[1] > self.CANOPEN_MAX_DATA:
+                logger.debug(f"Invalid data size {bSize[1]}")
+                continue
+
+            values = []
+            for _ in range(bSize[1]):
+                value = self._readbyte()
+                if not value[0]:
+                    break
+                values.append(value[1])
+            if len(values) != bSize[1]:
+                logger.debug("Failed to read data")
+                continue
+            data = bytes(values)
+
             crc = self._readchecksumword()
             if crc[0] and self._crc & 0xFFFF == crc[1] & 0xFFFF:
-                return (True, lValue[1], bSize[1], bType[1], lResult[1])
+                return (True, int.from_bytes(data, "little"), bSize[1], data, lResult[1])
     
             else:
                 logger.debug(f"CRC check failed: received=0x{crc[1]:04x}, calculated=0x{self._crc & 0xFFFF:04x}")
     
         logger.error(f"Failed to read from CANopen dictionary after {self._trystimeout} attempts: address=0x{address:02x}, index=0x{wIndex:04x}, subindex=0x{bSubindex:02x}")
-        return (False, 0, 0, 0, 0)
+        return (False, 0, 0, b"", 0)
 
     def ResetEStop(self, address: int) -> bool:
         """Resets the emergency stop.
