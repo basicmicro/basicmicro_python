@@ -91,9 +91,12 @@ class Basicmicro:
     ERROR_ESTOP = 0x0001
     ERROR_TEMP = 0x0002
     ERROR_TEMP2 = 0x0004
-    ERROR_MBATHIGH = 0x0008
+    ERROR_MBATHIGH = 0x0008  # MCP
+    ERROR_ZEROCAL = 0x0008  # RoboClaw: current sensor zero calibration
     ERROR_LBATHIGH = 0x0010
     ERROR_LBATLOW = 0x0020
+    ERROR_FAULTM1 = 0x0040  # RoboClaw only
+    ERROR_FAULTM2 = 0x0080  # RoboClaw only
 
     # Error Status Bits (errorStatus.hi - upper 16 bits)
     ERROR_SPEED1 = 0x0100
@@ -117,8 +120,10 @@ class Basicmicro:
     WARN_S5 = 0x0080  # HOME, LIMITF, LIMITR, SAFESTOP, OFF
 
     # Warning Status Bits (warnStatus.hi - upper 16 bits)
-    WARN_SPEED1 = 0x0100
-    WARN_SPEED2 = 0x0200
+    WARN_SPEED1 = 0x0100  # MCP
+    WARN_SPEED2 = 0x0200  # MCP
+    WARN_IDLE1 = 0x0100  # RoboClaw: motor 1 output is off, not a fault
+    WARN_IDLE2 = 0x0200  # RoboClaw: motor 2 output is off, not a fault
     WARN_POS1 = 0x0400
     WARN_POS2 = 0x0800
     WARN_CAN = 0x1000
@@ -131,9 +136,11 @@ class Basicmicro:
         ERROR_ESTOP: "Emergency Stop",
         ERROR_TEMP: "Temperature Sensor 1 Error",
         ERROR_TEMP2: "Temperature Sensor 2 Error",
-        ERROR_MBATHIGH: "Main Battery Voltage Too High",
+        ERROR_MBATHIGH: "Main Battery Voltage Too High (MCP) or Current Sensor Zero Calibration Error (RoboClaw)",
         ERROR_LBATHIGH: "Logic Battery Voltage Too High",
         ERROR_LBATLOW: "Logic Battery Voltage Too Low",
+        ERROR_FAULTM1: "Motor 1 Driver Fault",
+        ERROR_FAULTM2: "Motor 2 Driver Fault",
         ERROR_SPEED1: "Motor 1 Speed Error",
         ERROR_SPEED2: "Motor 2 Speed Error",
         ERROR_POS1: "Motor 1 Position Error",
@@ -153,8 +160,8 @@ class Basicmicro:
         WARN_TEMP2: "Temperature 2 Warning",
         WARN_S4: "S4 Signal Warning (HOME/LIMITF/LIMITR/SAFESTOP/OFF)",
         WARN_S5: "S5 Signal Warning (HOME/LIMITF/LIMITR/SAFESTOP/OFF)",
-        WARN_SPEED1: "Motor 1 Speed Warning",
-        WARN_SPEED2: "Motor 2 Speed Warning",
+        WARN_SPEED1: "Motor 1 Speed Warning (MCP) or Motor 1 Idle (RoboClaw)",
+        WARN_SPEED2: "Motor 2 Speed Warning (MCP) or Motor 2 Idle (RoboClaw)",
         WARN_POS1: "Motor 1 Position Warning",
         WARN_POS2: "Motor 2 Position Warning",
         WARN_CAN: "CAN Bus Warning",
@@ -3934,7 +3941,7 @@ class Basicmicro:
 
     def WriteEeprom(self, address: int, ee_address: int, ee_word: int) -> bool:
         """
-        Writes a word to the EEPROM.
+        Writes a word to the EEPROM and waits until the controller has stored it.
 
         Args:
             address: The address of the controller.
@@ -3943,6 +3950,30 @@ class Basicmicro:
 
         Returns:
             bool: True if successful.
+
+        Raises:
+            PacketTimeoutError: If the write is not confirmed after all retries
         """
-        return self._write(address, Commands.WRITEEEPROM, ee_address, ee_word >> 8, ee_word & 0xFF, types=["byte", "byte", "byte"])
+        if not self.is_connected:
+            logger.error("Cannot write EEPROM: not connected")
+            return False
+
+        for _ in range(self._trystimeout):
+            try:
+                self._port.reset_input_buffer()
+                self._sendcommand(address, Commands.WRITEEEPROM)
+                self._writebyte(ee_address)
+                self._writeword(ee_word)
+                if self._writechecksum():
+                    # The controller sends 0xAA once the word is stored, and a
+                    # RoboClaw three more bytes. Left unread, they would corrupt
+                    # the next reply. The read ends when the controller goes quiet.
+                    done = self._port.read(4)
+                    if done[:1] == b"\xaa":
+                        return True
+                    logger.debug(f"EEPROM write not completed: received {done.hex()}")
+            except Exception as e:
+                logger.warning(f"Error during EEPROM write: {str(e)}")
+
+        raise PacketTimeoutError(f"EEPROM write to address 0x{address:02x} not confirmed after {self._trystimeout} attempts")
         

@@ -1181,9 +1181,11 @@ Reads the error status.
     - Bit 0: E-Stop
     - Bit 1: Temperature Error
     - Bit 2: Temperature2 Error
-    - Bit 3: Main Battery High Error
+    - Bit 3: Main Battery High Error (MCP) or Current Sensor Zero Calibration Error (RoboClaw)
     - Bit 4: Logic Battery High Error
     - Bit 5: Logic Battery Low Error
+    - Bit 6: Driver Fault M1 (RoboClaw)
+    - Bit 7: Driver Fault M2 (RoboClaw)
 
     - Bit 8: Speed Error Limit M1
     - Bit 9: Speed Error Limit M2
@@ -1200,6 +1202,8 @@ Reads the error status.
     - Bit 21: Temperature2 Warning
     - Bit 22: Limit Signal Triggered M1
     - Bit 23: Limit Signal Triggered M2
+    - Bit 24: Speed Warning M1 (MCP) or Motor 1 Idle (RoboClaw)
+    - Bit 25: Speed Warning M2 (MCP) or Motor 2 Idle (RoboClaw)
 
     - Bit 29: Booting Warning
     - Bit 30: Over Regen Warning M1
@@ -1581,7 +1585,7 @@ Reads a word from the EEPROM.
 
 #### `WriteEeprom(address, ee_address, ee_word)` (Roboclaw, MCP)
 
-Writes a word to the EEPROM.
+Writes a word to the EEPROM and waits until the controller has stored it.
 
 **Parameters**:
 - `address` (int): The address of the controller (0x80-0x87)
